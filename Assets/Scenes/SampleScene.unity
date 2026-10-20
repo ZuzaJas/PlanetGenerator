@@ -148,8 +148,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1bb922bb6741a20dab4c4636e543be2b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: '::'
-  numPoints: 512
-  radius: 3.37
+  numPoints: 131
+  radius: 9.51
 --- !u!4 &17990687
 Transform:
   m_ObjectHideFlags: 0
