@@ -75,6 +75,8 @@ public class FibbonaciSphere : MonoBehaviour
           //  Gizmos.color = Color.yellow;
         //else
           //  Gizmos.color = Color.red;
+
+        //wcześniejsza funkcja na rysowanie punktów, ale nic się nie robi by nie dodaje aktualnie do listy
         if (TempActiveVertecies.Contains(index))
             {
                 Gizmos.color = Color.blue;
@@ -86,22 +88,103 @@ public class FibbonaciSphere : MonoBehaviour
             }
         Gizmos.DrawSphere(transform.position + point, 0.03f);
     }
-    //for (int i=0;i<activeEdges.Count;i++){
-      //  int A = activeEdges[i].A;
-       // int B = activeEdges[i].B;
-       // Gizmos.color = Color.green;
+        //for (int i=0;i<activeEdges.Count;i++){
+        //  int A = activeEdges[i].A;
+        // int B = activeEdges[i].B;
+        // Gizmos.color = Color.green;
         //Gizmos.DrawLine(transform.position+points[A], transform.position + points[B]);
-    //}
-    for(int i = 0; i < triangles.Count; i++)
+        //}
+
+        //na rysowanie brzegów
+        for(int i = 0; i < triangles.Count; i++)
+           {
+            Vector3 A = triangles[i].A;
+            Vector3 B = triangles[i].B;
+            Vector3 C = triangles[i].C;
+            Gizmos.color = new Color(0f, 0f, 0f, 0.25f);
+            Gizmos.DrawLine(transform.position+A, transform.position + B);
+            Gizmos.DrawLine(transform.position+B, transform.position + C);
+            Gizmos.DrawLine(transform.position+A, transform.position + C);
+         }
+
+        //na rysowanie trójkątów - mesh
+        var vertices = new List<Vector3>();
+        var meshTriangles = new List<int>();
+        var normals = new List<Vector3>();
+        var uvs = new List<Vector2>();
+
+        // --- Pętla, o którą pytasz ---
+        for (int i = 0; i < triangles.Count; i++)
         {
             Vector3 A = triangles[i].A;
             Vector3 B = triangles[i].B;
             Vector3 C = triangles[i].C;
-            Gizmos.color = Color.green;
-            Gizmos.DrawLine(transform.position+A, transform.position + B);
-            Gizmos.DrawLine(transform.position+B, transform.position + C);
-            Gizmos.DrawLine(transform.position+A, transform.position + C);
+
+            // 1. Dodaj wierzchołki
+            vertices.Add(A);
+            vertices.Add(B);
+            vertices.Add(C);
+
+            // 2. Dodaj indeksy (kolejność zgodna z dodanymi wierzchołkami)
+            int baseIndex = i * 3;
+            meshTriangles.Add(baseIndex);
+            meshTriangles.Add(baseIndex + 1);
+            meshTriangles.Add(baseIndex + 2);
+
+            // 3. Opcjonalnie: normalne i UV
+            Vector3 normal = Vector3.Cross(B - A, C - A).normalized;
+            normals.Add(normal);
+            normals.Add(normal);
+            normals.Add(normal);
+
+            // Przykładowe UV (możesz pominąć, jeśli nie używasz tekstur)
+            uvs.Add(new Vector2(0, 0));
+            uvs.Add(new Vector2(1, 0));
+            uvs.Add(new Vector2(0, 1));
         }
+
+        // --- Utworzenie mesha ---
+        Mesh mesh = new Mesh();
+
+        // Format indeksów musi być ustawiony przed SetTriangles
+        if (vertices.Count > 65535)
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+
+        mesh.SetVertices(vertices);
+        mesh.SetTriangles(meshTriangles, 0);
+        mesh.SetNormals(normals);
+        mesh.SetUVs(0, uvs);
+        mesh.RecalculateBounds();
+
+        // --- Przypisanie do obiektu ---
+        MeshFilter meshFilter = gameObject.GetComponent<MeshFilter>();
+        if (meshFilter == null)
+            meshFilter = gameObject.AddComponent<MeshFilter>();
+
+        meshFilter.mesh = mesh;
+
+        MeshRenderer meshRenderer = gameObject.GetComponent<MeshRenderer>();
+        if (meshRenderer == null)
+            meshRenderer = gameObject.AddComponent<MeshRenderer>();
+
+
+        // ===== TEST: SZARY MATERIAŁ BEZ WPŁYWU ŚWIATŁA =====
+        Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+
+        if (shader == null)
+        {
+            Debug.LogError("Nie znaleziono shadera URP Unlit!");
+        }
+        else
+        {
+            Material mat = new Material(shader);
+
+            // Kolor szary
+            mat.SetColor("_BaseColor", new Color(0.6f, 0.6f, 0.6f, 1f));
+
+            meshRenderer.material = mat;
+        }
+
     }
 
     private void GenerateEdges(){
