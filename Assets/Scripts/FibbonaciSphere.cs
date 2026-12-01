@@ -8,6 +8,34 @@ public class FibbonaciSphere : MonoBehaviour
 
     [Range(1f, 10f)]
     public float radius = 1f;
+    [Header("UI")]
+    [SerializeField] private NoiseGenerator noiseFunc;
+
+     [Header("Noise Settings")]
+    [Min(1)]
+    [SerializeField] private int noiseWidth = 100;
+
+    [Min(1)]
+    [SerializeField] private int noiseHeight = 100;
+
+    [Min(1)]
+    [SerializeField] private int unitPerFrame = 10;
+
+
+    [Min(4)]
+    [SerializeField] private int vectorCount = 10;
+
+    [SerializeField] private int seed = 42;
+    
+    [ContextMenu("Generate Points")]
+    private void GeneratePointsEditor()
+    {
+        GeneratePoints();
+    }
+    List<float> vektora = new List<float>();
+
+    
+    
 
     private List<Vector3> points = new List<Vector3>();
 
@@ -16,16 +44,7 @@ public class FibbonaciSphere : MonoBehaviour
 
     private List<(Vector3 A, Vector3 B, Vector3 C)> triangles = new List<(Vector3 A, Vector3 B, Vector3 C)>();
 
-    private List<int> TempActiveVertecies = new List<int>();
-    private void Start()
-    {
-        GeneratePoints();
-    }
-
-    private void OnValidate()
-    {
-        GeneratePoints();
-    }
+    private List<int> TempActiveVertecies = new List<int>();   
 
     private void GeneratePoints()
     {
@@ -60,41 +79,45 @@ public class FibbonaciSphere : MonoBehaviour
             
 
         }
+        // połączenia czyli sąsiedzi między punktami
         GenerateEdges();
+        //szum
+        noiseFunc.GenerateNoise(
+        unitPerFrame,
+        vectorCount,
+        seed,
+        points,
+        vektora, 
+        triangles
+        );
     }
 
     private void OnDrawGizmos()
     {
-    foreach (Vector3 point in points)
+        bool activeEdgestru = false; //kontrolka do przełączania
+        bool activeMeshtru = false; //kontrolka do przełączania
+
+        for (int index = 0; index < points.Count; index++)
     {
-        int index = points.IndexOf(point);
+        
+            // Pozostałe punkty – gradient od białego do czarnego
+            float t = points.Count > 1
+                ? (float)index / (points.Count - 1)
+                : 0f;
 
-        //if (index % 3 == 0)
-          //  Gizmos.color = Color.blue;
-        //else if (index % 3 == 1)
-          //  Gizmos.color = Color.yellow;
-        //else
-          //  Gizmos.color = Color.red;
+            float gray = vektora[index];
 
-        //wcześniejsza funkcja na rysowanie punktów, ale nic się nie robi by nie dodaje aktualnie do listy
-        if (TempActiveVertecies.Contains(index))
-            {
-                Gizmos.color = Color.blue;
-            }
-            else{
-        float t = (float)index / (numPoints - 1);
-        byte gray = (byte)Mathf.RoundToInt((1.0f - t) * 255);
-        Gizmos.color = new Color32(gray, gray, gray, 255);
-            }
-        Gizmos.DrawSphere(transform.position + point, 0.03f);
-    }
-        //for (int i=0;i<activeEdges.Count;i++){
-        //  int A = activeEdges[i].A;
-        // int B = activeEdges[i].B;
-        // Gizmos.color = Color.green;
-        //Gizmos.DrawLine(transform.position+points[A], transform.position + points[B]);
-        //}
+            Gizmos.color = new Color(gray, gray, gray, 1f);
+        
 
+        // Rysowanie sfery na pozycji punktu
+        Gizmos.DrawSphere(
+            transform.position + points[index],
+            0.25f
+        );
+}
+        
+        if (activeEdgestru){
         //na rysowanie brzegów
         for(int i = 0; i < triangles.Count; i++)
            {
@@ -106,12 +129,14 @@ public class FibbonaciSphere : MonoBehaviour
             Gizmos.DrawLine(transform.position+B, transform.position + C);
             Gizmos.DrawLine(transform.position+A, transform.position + C);
          }
-
+        }
+        if (activeMeshtru){
         //na rysowanie trójkątów - mesh
         var vertices = new List<Vector3>();
         var meshTriangles = new List<int>();
         var normals = new List<Vector3>();
         var uvs = new List<Vector2>();
+        
 
         // --- Pętla, o którą pytasz ---
         for (int i = 0; i < triangles.Count; i++)
@@ -183,6 +208,7 @@ public class FibbonaciSphere : MonoBehaviour
             mat.SetColor("_BaseColor", new Color(0.6f, 0.6f, 0.6f, 1f));
 
             meshRenderer.material = mat;
+        }
         }
 
     }
