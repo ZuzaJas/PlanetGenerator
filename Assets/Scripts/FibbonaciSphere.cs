@@ -1,32 +1,36 @@
 using System.Collections.Generic;
+using System.Drawing;
+using System.Numerics;
 using UnityEngine;
-
+using Color = UnityEngine.Color;
+using Vector3 = UnityEngine.Vector3;
+using Vector2 = UnityEngine.Vector2;
 public class FibbonaciSphere : MonoBehaviour
 {
-    [Range(10, 1000)]
+    [Range(10, 2000)]
     public int numPoints = 100;
 
-    [Range(1f, 10f)]
+    [Range(1f, 20f)]
     public float radius = 1f;
     [Header("UI")]
     [SerializeField] private NoiseGenerator noiseFunc;
 
-     [Header("Noise Settings")]
-    [Min(1)]
-    [SerializeField] private int noiseWidth = 100;
-
-    [Min(1)]
-    [SerializeField] private int noiseHeight = 100;
-
-    [Min(1)]
-    [SerializeField] private int unitPerFrame = 10;
-
+    [Header("Noise Settings")]
 
     [Min(4)]
     [SerializeField] private int vectorCount = 10;
 
     [SerializeField] private int seed = 42;
-    
+
+    [Min(1)]
+    [SerializeField] private float TerrainHeight =  1;
+
+
+    // [FIX] Cache mesha i materiału – budowane raz, nie co klatkę.
+    private Mesh cachedMesh;
+    private Material cachedMaterial;
+    private bool meshDirty = true;
+
     [ContextMenu("Generate Points")]
     private void GeneratePointsEditor()
     {
@@ -34,24 +38,23 @@ public class FibbonaciSphere : MonoBehaviour
     }
     List<float> vektora = new List<float>();
 
-    
-    
-
     private List<Vector3> points = new List<Vector3>();
 
-    private List<(int A, int B, int trianglesCount)> activeEdges
-    = new List<(int A, int B, int trianglesCount)>(); //Minindex with Maxindex
+    //private List<(int A, int B, int trianglesCount)> activeEdges
+    //= new List<(int A, int B, int trianglesCount)>(); //Minindex with Maxindex
 
     private List<(Vector3 A, Vector3 B, Vector3 C)> triangles = new List<(Vector3 A, Vector3 B, Vector3 C)>();
+    private List<(int A, int B, int C)> trianglesINT = new List<(int A, int B, int C)>();
 
-    private List<int> TempActiveVertecies = new List<int>();   
+    private List<int> TempActiveVertecies = new List<int>();
 
     private void GeneratePoints()
     {
         points.Clear();
-        activeEdges.Clear();
+        //activeEdges.Clear();
         TempActiveVertecies.Clear();
         triangles.Clear();
+        trianglesINT.Clear();
 
         // Złota proporcja
         float goldenRatio = (1f + Mathf.Sqrt(5f)) / 2f;
@@ -76,146 +79,184 @@ public class FibbonaciSphere : MonoBehaviour
             pointOnSphere *= radius;
 
             points.Add(pointOnSphere);
-            
-
         }
         // połączenia czyli sąsiedzi między punktami
         GenerateEdges();
         //szum
         noiseFunc.GenerateNoise(
-        unitPerFrame,
         vectorCount,
         seed,
         points,
-        vektora, 
+        vektora,
         triangles
         );
-    }
+        SafeTrangleIDX();
+        for (int i = 0; i < points.Count; i++)
+        {
+            Vector3 direction = points[i].normalized;
 
-    private void OnDrawGizmos()
-    {
-        bool activeEdgestru = false; //kontrolka do przełączania
-        bool activeMeshtru = false; //kontrolka do przełączania
+            float height = TerrainHeight * (1f - vektora[i]);
 
-        for (int index = 0; index < points.Count; index++)
-    {
-        
-            // Pozostałe punkty – gradient od białego do czarnego
-            float t = points.Count > 1
-                ? (float)index / (points.Count - 1)
-                : 0f;
-
-            float gray = vektora[index];
-
-            Gizmos.color = new Color(gray, gray, gray, 1f);
-        
-
-        // Rysowanie sfery na pozycji punktu
-        Gizmos.DrawSphere(
-            transform.position + points[index],
-            0.25f
-        );
-}
-        
-        if (activeEdgestru){
-        //na rysowanie brzegów
-        for(int i = 0; i < triangles.Count; i++)
-           {
-            Vector3 A = triangles[i].A;
-            Vector3 B = triangles[i].B;
-            Vector3 C = triangles[i].C;
-            Gizmos.color = new Color(0f, 0f, 0f, 0.25f);
-            Gizmos.DrawLine(transform.position+A, transform.position + B);
-            Gizmos.DrawLine(transform.position+B, transform.position + C);
-            Gizmos.DrawLine(transform.position+A, transform.position + C);
-         }
+            points[i] += direction * height;
         }
-        if (activeMeshtru){
-        //na rysowanie trójkątów - mesh
-        var vertices = new List<Vector3>();
-        var meshTriangles = new List<int>();
-        var normals = new List<Vector3>();
-        var uvs = new List<Vector2>();
         
+        // [FIX] Zbuduj mesh od razu po generacji – nie w OnDrawGizmos.
+        meshDirty = true;
+        EnsureMesh();
 
-        // --- Pętla, o którą pytasz ---
+        // [FIX] Wymuś odświeżenie widoku sceny, żeby gizma i mesh były widoczne.
+        #if UNITY_EDITOR
+                UnityEditor.SceneView.RepaintAll();
+        #endif
+            }
+
+        private void EnsureMesh()
+        {
+        if (!meshDirty) return;
+        meshDirty = false;
+        cachedMaterial = null; // zapewnia zmiane materiału
+
+        if (cachedMesh == null)
+            cachedMesh = new Mesh();
+        else
+            cachedMesh.Clear();
+
+        var vertices      = new List<Vector3>(triangles.Count * 3);
+        var meshTriangles = new List<int>(triangles.Count * 3);
+        var normals       = new List<Vector3>(triangles.Count * 3);
+        var uvs           = new List<Vector2>(triangles.Count * 3);
+        var triangleColors = new List<Color>(triangles.Count * 3);
+
         for (int i = 0; i < triangles.Count; i++)
         {
-            Vector3 A = triangles[i].A;
-            Vector3 B = triangles[i].B;
-            Vector3 C = triangles[i].C;
+            int idxA = trianglesINT[i].A; 
+            int idxB = trianglesINT[i].B;
+            int idxC = trianglesINT[i].C;
 
-            // 1. Dodaj wierzchołki
+            Vector3 A = points[idxA];
+            Vector3 B = points[idxB];
+            Vector3 C = points[idxC];
+            
             vertices.Add(A);
             vertices.Add(B);
             vertices.Add(C);
 
-            // 2. Dodaj indeksy (kolejność zgodna z dodanymi wierzchołkami)
+            float ValueColorA = vektora[idxA];
+            float ValueColorB = vektora[idxB];
+            float ValueColorC = vektora[idxC];
+
+            triangleColors.Add(new Color(ValueColorA, ValueColorA, ValueColorA));
+            triangleColors.Add(new Color(ValueColorB, ValueColorB, ValueColorB));
+            triangleColors.Add(new Color(ValueColorC, ValueColorC, ValueColorC));
+
             int baseIndex = i * 3;
             meshTriangles.Add(baseIndex);
             meshTriangles.Add(baseIndex + 1);
             meshTriangles.Add(baseIndex + 2);
 
-            // 3. Opcjonalnie: normalne i UV
             Vector3 normal = Vector3.Cross(B - A, C - A).normalized;
             normals.Add(normal);
             normals.Add(normal);
             normals.Add(normal);
 
-            // Przykładowe UV (możesz pominąć, jeśli nie używasz tekstur)
             uvs.Add(new Vector2(0, 0));
             uvs.Add(new Vector2(1, 0));
             uvs.Add(new Vector2(0, 1));
         }
 
-        // --- Utworzenie mesha ---
-        Mesh mesh = new Mesh();
-
-        // Format indeksów musi być ustawiony przed SetTriangles
         if (vertices.Count > 65535)
-            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            cachedMesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
 
-        mesh.SetVertices(vertices);
-        mesh.SetTriangles(meshTriangles, 0);
-        mesh.SetNormals(normals);
-        mesh.SetUVs(0, uvs);
-        mesh.RecalculateBounds();
+        cachedMesh.SetVertices(vertices);
+        cachedMesh.SetTriangles(meshTriangles, 0);
+        cachedMesh.SetNormals(normals);
+        cachedMesh.SetUVs(0, uvs);
+        cachedMesh.RecalculateBounds();
+        cachedMesh.SetColors(triangleColors);
 
-        // --- Przypisanie do obiektu ---
         MeshFilter meshFilter = gameObject.GetComponent<MeshFilter>();
         if (meshFilter == null)
             meshFilter = gameObject.AddComponent<MeshFilter>();
-
-        meshFilter.mesh = mesh;
+        meshFilter.sharedMesh = cachedMesh;   // [FIX] sharedMesh zamiast mesh
 
         MeshRenderer meshRenderer = gameObject.GetComponent<MeshRenderer>();
         if (meshRenderer == null)
             meshRenderer = gameObject.AddComponent<MeshRenderer>();
 
-
-        // ===== TEST: SZARY MATERIAŁ BEZ WPŁYWU ŚWIATŁA =====
-        Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
-
-        if (shader == null)
+        // [FIX] Materiał tworzymy tylko raz, nie co klatkę.
+        if (cachedMaterial == null)
         {
-            Debug.LogError("Nie znaleziono shadera URP Unlit!");
+            Shader shader = Shader.Find("Custom/VertexColorUnlit");
+
+            if (shader == null)
+            {
+                Debug.LogError("Nie znaleziono tekstury!");
+            }
+            else
+            {
+                if (cachedMaterial == null || cachedMaterial.shader != shader)
+                {
+                    cachedMaterial = new Material(shader);
+                }
+
+                meshRenderer.sharedMaterial = cachedMaterial;
+            }
         }
-        else
+        if (cachedMaterial != null)
+            meshRenderer.sharedMaterial = cachedMaterial; // [FIX] sharedMaterial
+    }
+
+    private void OnDrawGizmos()
+    {
+        bool activeEdgestru = false; //kontrolka do przełączania
+        bool activeMeshtru = true; //kontrolka do przełączania
+        bool activeOrbs = false; //kontrolka do wizuzalizacji poprzez kulki
+        // [FIX] Bezpieczny limit - vektora może jeszcze nie być wypełnione.
+        int drawCount = Mathf.Min(points.Count, vektora.Count);
+
+
+        if (activeOrbs){ //kontrolka zastosowanie
+        for (int index = 0; index < drawCount; index++)
         {
-            Material mat = new Material(shader);
+            float gray = vektora[index];
 
-            // Kolor szary
-            mat.SetColor("_BaseColor", new Color(0.6f, 0.6f, 0.6f, 1f));
-
-            meshRenderer.material = mat;
+            Gizmos.color = new Color(gray, gray, gray, 1f);
+            
+            Gizmos.DrawSphere(
+                transform.position + points[index],
+                0.25f
+            );
+            }
         }
+        
+        if (activeEdgestru) //kontrolka zastosowanie
+        {
+            //na rysowanie brzegów
+            Gizmos.color = new Color(0f, 0f, 0f, 0.25f);
+            for (int i = 0; i < triangles.Count; i++)
+            {
+                
+                Vector3 A = points[trianglesINT[i].A];
+                Vector3 B = points[trianglesINT[i].B];
+                Vector3 C = points[trianglesINT[i].C];
+                Gizmos.DrawLine(transform.position + A, transform.position + B);
+                Gizmos.DrawLine(transform.position + B, transform.position + C);
+                Gizmos.DrawLine(transform.position + A, transform.position + C);
+            }
         }
 
+        if (activeMeshtru) // kontrolka zastosowanie
+        {
+            // [FIX] Mesh buduje się tylko raz (po GeneratePoints).
+            // Tutaj zwykle jest to zwykłe sprawdzenie if(!meshDirty) return;.
+            EnsureMesh();
+        }
     }
 
     private void GenerateEdges(){
         // CONVEX HULL 3D
         triangles.Clear();
+        trianglesINT.Clear();
         // 1) szukanie czworościwnu ABCD
         Vector3 AMin;
         Vector3 BMax;
@@ -234,7 +275,8 @@ public class FibbonaciSphere : MonoBehaviour
 
         triangles.Add(MakeOrientedTriangle(
             BMax, CTri, DTri, interiorPoint));
-
+        
+        
         List<Vector3> TempPoints = new List<Vector3>(points);
 
         //usunięcie punktów startowych
@@ -259,7 +301,6 @@ public class FibbonaciSphere : MonoBehaviour
                     triangles.Remove(tri);
                 }
 
-                
                 foreach (var edge in edgeCounts)
                 {
                     // Krawędź występująca w dwóch widocznych
@@ -278,31 +319,39 @@ public class FibbonaciSphere : MonoBehaviour
                     ));
                 }
         }
-     
         //}
     }
 
+    private void SafeTrangleIDX()
+    {
+        trianglesINT.Clear();
+        foreach(var tri in triangles)
+        {
+            trianglesINT.Add((points.IndexOf(tri.A), points.IndexOf(tri.B), points.IndexOf(tri.C)));
+        }
+    }
+    
     private (Vector3, Vector3)  FindFirstX(){
         //musi byc inicjalizacja jakis wartosci poczatkowych
-        float minValue = float.PositiveInfinity; 
-        float maxValue = float.NegativeInfinity; 
+        float minValue = float.PositiveInfinity;
+        float maxValue = float.NegativeInfinity;
 
         Vector3 MinVector = points[0]; // musiały być przypisane jakiekolwiek wartosci bo program mial inaczej problem
         Vector3 MaxVector = points[0];
         foreach (Vector3 point in points)
         {
-            if (point.x < minValue) 
+            if (point.x < minValue)
             {
                 MinVector = point;
                 minValue = point.x;
             }
-            if (point.x > maxValue) 
+            if (point.x > maxValue)
             {
                 MaxVector = point;
                 maxValue = point.x;
             }
         }
-    return (MinVector, MaxVector); 
+    return (MinVector, MaxVector);
     }
     private Vector3 FindFirstC(Vector3 Mymin, Vector3 Mymax)
     {
@@ -321,8 +370,6 @@ public class FibbonaciSphere : MonoBehaviour
                 maxOdleglosc = odleglosc;
                 MaxDistanceVector = point;
             }
-
-
         }
         return MaxDistanceVector;
     }
@@ -379,7 +426,7 @@ public class FibbonaciSphere : MonoBehaviour
             Vector3 AB = tri.B - tri.A;
             Vector3 AC = tri.C - tri.A;
             Vector3 norm = Vector3.Cross(AB, AC);
-            
+
             // Zabezpieczenie przed zdegenerowanym trójkątem.
             if (norm.sqrMagnitude < 1e-12f)
             {
@@ -389,7 +436,6 @@ public class FibbonaciSphere : MonoBehaviour
 
             norm.Normalize();
 
-            
             float d = Vector3.Dot(norm, CurPoint - tri.A);
             if (d > epsilon)
             {
@@ -428,18 +474,18 @@ public class FibbonaciSphere : MonoBehaviour
     public List<(Vector3 A, Vector3 B)> ReturnDistinctEdges(
     List<(Vector3 A, Vector3 B)> EdgesBefore)
     {
-    List<(Vector3 A, Vector3 B)> activeEdges =
+    List<(Vector3 A, Vector3 B)> activeEdgez =
         new List<(Vector3 A, Vector3 B)>();
 
     foreach (var edge in EdgesBefore)
     {
-        if (!activeEdges.Contains(edge))
+        if (!activeEdgez.Contains(edge))
         {
-            activeEdges.Add(edge);
+            activeEdgez.Add(edge);
         }
     }
 
-    return activeEdges;
+    return activeEdgez;
     }
 
     //Funkcja by zawsze był ten sam porządek trójkąta wpisanego w liste inaczej wychodzą błędnę obliczenia
@@ -464,7 +510,7 @@ public class FibbonaciSphere : MonoBehaviour
     {
         (B, C) = (C, B);
     }
-
+    
     return (A, B, C);
 }
 
@@ -489,6 +535,4 @@ private void CountEdge(
         edgeCounts.Add(edge, 1);
     }
 }
-    }
-
-    
+}

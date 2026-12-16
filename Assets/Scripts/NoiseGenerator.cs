@@ -14,7 +14,6 @@ public class NoiseGenerator : MonoBehaviour
 {
     private List<(int PointsIDX, Vector3 GradientVector)> VektorActivePoints = new List<(int PointsIDX, Vector3 GradientVector)>();
     public void GenerateNoise(
-        int unitPerFrame,
         int VectorPoints,
         int seed,
         List<Vector3> points,
