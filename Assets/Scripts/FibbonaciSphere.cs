@@ -7,7 +7,7 @@ using Vector3 = UnityEngine.Vector3;
 using Vector2 = UnityEngine.Vector2;
 public class FibbonaciSphere : MonoBehaviour
 {
-    [Range(10, 2000)]
+    [Range(10, 10000)]
     public int numPoints = 100;
 
     [Range(1f, 20f)]
@@ -91,9 +91,11 @@ public class FibbonaciSphere : MonoBehaviour
         triangles
         );
         SafeTrangleIDX();
+        
         for (int i = 0; i < points.Count; i++)
         {
             Vector3 direction = points[i].normalized;
+            //vektora.Add(1f*TerrainHeight); // do usunięcia do
 
             float height = TerrainHeight * (1f - vektora[i]);
 

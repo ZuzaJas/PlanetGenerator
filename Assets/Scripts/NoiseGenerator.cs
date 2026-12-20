@@ -9,6 +9,31 @@ public class ActivePoint
     public int B;           
     public int C;             
 }
+public struct TriangleGraphEdge
+{
+    public int Node;
+    public float Cost;
+
+    public TriangleGraphEdge(int node, float cost)
+    {
+        Node = node;
+        Cost = cost;
+    }
+}
+
+
+// Element kolejki priorytetowej Dijkstry
+public struct DijkstraHeapNode
+{
+    public int Node;
+    public float Distance;
+
+    public DijkstraHeapNode(int node, float distance)
+    {
+        Node = node;
+        Distance = distance;
+    }
+}
 
 public class NoiseGenerator : MonoBehaviour
 {
@@ -89,200 +114,451 @@ public class NoiseGenerator : MonoBehaviour
         }
          
     }
-  
-private ActivePoint FindTriangleABC(
-    List<(Vector3 A, Vector3 B, Vector3 C)> triangles,
-    Vector3 P,
-    List<Vector3> points)
-{
-    int Afunc = -1;
-    int Bfunc = -1;
-    int Cfunc = -1;
-
-    // 1. Budowanie grafu sąsiedztwa
-    List<Dictionary<int, float>> graph =
-        new List<Dictionary<int, float>>();
-
-    for (int i = 0; i < points.Count; i++)
-        graph.Add(new Dictionary<int, float>());
-
-    foreach (var tri in triangles)
-    {
-        int a = FindPointIndex(tri.A, points);
-        int b = FindPointIndex(tri.B, points);
-        int c = FindPointIndex(tri.C, points);
-
-        if (a < 0 || b < 0 || c < 0)
-            continue;
-
-        AddGraphEdge(graph, points, a, b);
-        AddGraphEdge(graph, points, b, c);
-        AddGraphEdge(graph, points, c, a);
-    }
-
-    // 2. Znajdowanie najbliższego wierzchołka grafu do P
-    int start = -1;
-    float minDistance = float.PositiveInfinity;
-
-    for (int i = 0; i < points.Count; i++)
-    {
-        if (graph[i].Count == 0)
-            continue;
-
-        float distance = (points[i] - P).sqrMagnitude;
-
-        if (distance < minDistance)
-        {
-            minDistance = distance;
-            start = i;
-        }
-    }
-
-    if (start == -1)
-        return new ActivePoint { A = -1, B = -1, C = -1 };
-
-    // 3. Algorytm Dijkstry
-    float[] distances = new float[points.Count];
-
-    for (int i = 0; i < distances.Length; i++)
-        distances[i] = float.PositiveInfinity;
-
-    distances[start] = 0f;
-
-    // Kolejka priorytetowa uporządkowana po odległości
-    SortedSet<(float distance, int node)> queue =
-        new SortedSet<(float distance, int node)>();
-
-    queue.Add((0f, start));
-
-    while (queue.Count > 0)
-    {
-        var current = queue.Min;
-        queue.Remove(current);
-
-        int currentNode = current.node;
-
-        if (current.distance > distances[currentNode])
-            continue;
-
-        foreach (var neighbor in graph[currentNode])
-        {
-            int neighborIndex = neighbor.Key;
-            float edgeWeight = neighbor.Value;
-
-            float newDistance =
-                distances[currentNode] + edgeWeight;
-
-            if (newDistance < distances[neighborIndex])
-            {
-                queue.Remove((
-                    distances[neighborIndex],
-                    neighborIndex
-                ));
-
-                distances[neighborIndex] = newDistance;
-
-                queue.Add((newDistance, neighborIndex));
-            }
-        }
-    }
-
-    // 4. Zbieranie aktywnych punktów z wyliczonymi odległościami
-    List<(int activeIndex, int pointIndex, float distance)> candidates =
-        new List<(int, int, float)>();
-
-    for (int i = 0; i < VektorActivePoints.Count; i++)
-    {
-        int pointIndex = VektorActivePoints[i].PointsIDX;
-
-        if (pointIndex < 0 || pointIndex >= points.Count)
-            continue;
-
-        float distance = distances[pointIndex];
-
-        if (float.IsInfinity(distance))
-            continue;
-
-        candidates.Add((i, pointIndex, distance));
-    }
-
-    // 5. Sortowanie od najbliższego punktu
-    candidates.Sort((x, y) =>
-        x.distance.CompareTo(y.distance));
-
-    // 6. Wybieramy 3 różne punkty
-    HashSet<int> selectedPoints = new HashSet<int>();
-
-    foreach (var candidate in candidates)
-    {
-        // Nie wybieramy dwa razy tego samego punktu
-        if (!selectedPoints.Add(candidate.pointIndex))
-            continue;
-
-        if (Afunc == -1)
-            Afunc = candidate.activeIndex;
-        else if (Bfunc == -1)
-            Bfunc = candidate.activeIndex;
-        else if (Cfunc == -1)
-        {
-            Cfunc = candidate.activeIndex;
-            break;
-        }
-    }
-
-    return new ActivePoint
-    {
-        A = Afunc,
-        B = Bfunc,
-        C = Cfunc
-    };
-}
-
-private int FindPointIndex(
-    Vector3 position,
-    List<Vector3> points)
-{
-    float tolerance = 0.001f;
-    float bestDistance = tolerance * tolerance;
-
-    int bestIndex = -1;
-
-    for (int i = 0; i < points.Count; i++)
-    {
-        float distance =
-            (points[i] - position).sqrMagnitude;
-
-        if (distance <= bestDistance)
-        {
-            bestDistance = distance;
-            bestIndex = i;
-        }
-    }
-
-    return bestIndex;
-}
-
-private void AddGraphEdge(
-    List<Dictionary<int, float>> graph,
-    List<Vector3> points,
-    int a,
-    int b)
-{
-    if (a == b)
-        return;
-
-    float distance =
-        Vector3.Distance(points[a], points[b]);
-
-    if (!graph[a].ContainsKey(b) ||
-        distance < graph[a][b])
-    {
-        graph[a][b] = distance;
-        graph[b][a] = distance;
-    }
-}
 
     
+// ==========================================
+// CACHE I POLA POMOCNICZE
+// ==========================================
+
+private const float PointTolerance = 0.001f;
+
+private List<(Vector3 A, Vector3 B, Vector3 C)> _cachedTriangles;
+private List<Vector3> _cachedPoints;
+
+private Vector3[] _graphPoints;
+private TriangleGraphEdge[][] _graph;
+
+private float[] _distances;
+private int[] _distanceStamp;
+private int _distanceVersion;
+
+private int[] _activeIndex;
+private int[] _activeStamp;
+private int _activeVersion;
+
+private DijkstraHeapNode[] _heap = new DijkstraHeapNode[64];
+private int _heapCount;
+
+
+    // ==========================================
+    // GŁÓWNA FUNKCJA
+    // ==========================================
+
+    private ActivePoint FindTriangleABC(
+        List<(Vector3 A, Vector3 B, Vector3 C)> triangles,
+        Vector3 P,
+        List<Vector3> points)
+    {
+        EnsureTriangleGraphBuilt(triangles, points);
+
+        int count = _graph.Length;
+
+        if (count == 0)
+            return new ActivePoint { A = -1, B = -1, C = -1 };
+
+
+        // Mapowanie aktywnych punktów
+        int activeVersion = NextActiveVersion();
+
+        for (int i = 0; i < VektorActivePoints.Count; i++)
+        {
+            int idx = VektorActivePoints[i].PointsIDX;
+
+            if (idx < 0 || idx >= count)
+                continue;
+
+            if (_activeStamp[idx] != activeVersion)
+            {
+                _activeStamp[idx] = activeVersion;
+                _activeIndex[idx] = i;
+            }
+        }
+
+
+        // Znalezienie najbliższego wierzchołka startowego
+        int start = -1;
+        float minDist = float.PositiveInfinity;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (_graph[i].Length == 0)
+                continue;
+
+            float d = (_graphPoints[i] - P).sqrMagnitude;
+
+            if (d < minDist)
+            {
+                minDist = d;
+                start = i;
+            }
+        }
+
+        if (start == -1)
+            return new ActivePoint { A = -1, B = -1, C = -1 };
+
+
+        // Dijkstra
+        int version = NextDistanceVersion();
+
+        _heapCount = 0;
+        _distances[start] = 0f;
+        _distanceStamp[start] = version;
+
+        HeapPush(start, 0f);
+
+        int Afunc = -1;
+        int Bfunc = -1;
+        int Cfunc = -1;
+        int found = 0;
+
+        while (_heapCount > 0)
+        {
+            DijkstraHeapNode current = HeapPop();
+
+            int node = current.Node;
+            float currentDistance = current.Distance;
+
+            if (_distanceStamp[node] != version ||
+                currentDistance > _distances[node])
+                continue;
+
+
+            // Sprawdzenie, czy znaleziony punkt jest aktywny
+            if (_activeStamp[node] == activeVersion)
+            {
+                int active = _activeIndex[node];
+
+                if (found == 0)
+                {
+                    Afunc = active;
+                    found = 1;
+                }
+                else if (found == 1)
+                {
+                    Bfunc = active;
+                    found = 2;
+                }
+                else
+                {
+                    Cfunc = active;
+                    break;
+                }
+            }
+
+
+            // Przechodzenie po sąsiadach
+            TriangleGraphEdge[] neighbors = _graph[node];
+
+            for (int i = 0; i < neighbors.Length; i++)
+            {
+                int next = neighbors[i].Node;
+                float newDist = currentDistance + neighbors[i].Cost;
+
+                if (_distanceStamp[next] != version ||
+                    newDist < _distances[next])
+                {
+                    _distances[next] = newDist;
+                    _distanceStamp[next] = version;
+
+                    HeapPush(next, newDist);
+                }
+            }
+        }
+
+        return new ActivePoint
+        {
+            A = Afunc,
+            B = Bfunc,
+            C = Cfunc
+        };
+    }
+
+
+    // ==========================================
+    // BUDOWANIE GRAFU TYLKO RAZ
+    // ==========================================
+
+    private void EnsureTriangleGraphBuilt(
+        List<(Vector3 A, Vector3 B, Vector3 C)> triangles,
+        List<Vector3> points)
+    {
+        if (_graph != null &&
+            ReferenceEquals(_cachedTriangles, triangles) &&
+            ReferenceEquals(_cachedPoints, points))
+            return;
+
+        int count = points.Count;
+        _graphPoints = points.ToArray();
+
+
+        // Indeks przestrzenny
+        Dictionary<Vector3Int, List<int>> spatialMap =
+            new Dictionary<Vector3Int, List<int>>(count);
+
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 p = _graphPoints[i];
+
+            Vector3Int cell = new Vector3Int(
+                Mathf.FloorToInt(p.x / PointTolerance),
+                Mathf.FloorToInt(p.y / PointTolerance),
+                Mathf.FloorToInt(p.z / PointTolerance)
+            );
+
+            if (!spatialMap.TryGetValue(cell, out var bucket))
+            {
+                bucket = new List<int>();
+                spatialMap.Add(cell, bucket);
+            }
+
+            bucket.Add(i);
+        }
+
+
+        // Tworzenie grafu
+        Dictionary<int, float>[] adjacency =
+            new Dictionary<int, float>[count];
+
+        for (int i = 0; i < count; i++)
+            adjacency[i] = new Dictionary<int, float>();
+
+        foreach (var tri in triangles)
+        {
+            int a = FindPointIndexSpatial(tri.A, spatialMap);
+            int b = FindPointIndexSpatial(tri.B, spatialMap);
+            int c = FindPointIndexSpatial(tri.C, spatialMap);
+
+            if (a < 0 || b < 0 || c < 0)
+                continue;
+
+            AddGraphEdge(adjacency, a, b);
+            AddGraphEdge(adjacency, b, c);
+            AddGraphEdge(adjacency, c, a);
+        }
+
+
+        // Konwersja do tablic sąsiedztwa
+        _graph = new TriangleGraphEdge[count][];
+
+        for (int i = 0; i < count; i++)
+        {
+            var edges = new TriangleGraphEdge[adjacency[i].Count];
+            int j = 0;
+
+            foreach (var edge in adjacency[i])
+                edges[j++] = new TriangleGraphEdge(edge.Key, edge.Value);
+
+            _graph[i] = edges;
+        }
+
+
+        // Tablice robocze Dijkstry
+        _distances = new float[count];
+        _distanceStamp = new int[count];
+
+        _activeIndex = new int[count];
+        _activeStamp = new int[count];
+
+        _distanceVersion = 0;
+        _activeVersion = 0;
+        _heapCount = 0;
+
+        _cachedTriangles = triangles;
+        _cachedPoints = points;
+    }
+
+
+    // ==========================================
+    // INDEKS PRZESTRZENNY
+    // ==========================================
+
+    private int FindPointIndexSpatial(
+        Vector3 position,
+        Dictionary<Vector3Int, List<int>> spatialMap)
+    {
+        Vector3Int center = new Vector3Int(
+            Mathf.FloorToInt(position.x / PointTolerance),
+            Mathf.FloorToInt(position.y / PointTolerance),
+            Mathf.FloorToInt(position.z / PointTolerance)
+        );
+
+        float bestDistance = PointTolerance * PointTolerance;
+        int bestIndex = -1;
+
+        for (int x = -1; x <= 1; x++)
+        for (int y = -1; y <= 1; y++)
+        for (int z = -1; z <= 1; z++)
+        {
+            Vector3Int cell = new Vector3Int(
+                center.x + x,
+                center.y + y,
+                center.z + z
+            );
+
+            if (!spatialMap.TryGetValue(cell, out var bucket))
+                continue;
+
+            for (int i = 0; i < bucket.Count; i++)
+            {
+                int idx = bucket[i];
+
+                float d = (_graphPoints[idx] - position).sqrMagnitude;
+
+                if (d < bestDistance ||
+                    (d == bestDistance && idx > bestIndex))
+                {
+                    bestDistance = d;
+                    bestIndex = idx;
+                }
+            }
+        }
+
+        return bestIndex;
+    }
+
+
+    // ==========================================
+    // KRAWĘDZIE GRAFU
+    // ==========================================
+
+    private void AddGraphEdge(
+        Dictionary<int, float>[] graph,
+        int a,
+        int b)
+    {
+        if (a == b)
+            return;
+
+        float distance =
+            Vector3.Distance(_graphPoints[a], _graphPoints[b]);
+
+        if (!graph[a].TryGetValue(b, out float oldDistance) ||
+            distance < oldDistance)
+        {
+            graph[a][b] = distance;
+            graph[b][a] = distance;
+        }
+    }
+
+
+    // ==========================================
+    // KOPIEC BINARNY
+    // ==========================================
+
+    private void HeapPush(int node, float distance)
+    {
+        if (_heapCount == _heap.Length)
+            Array.Resize(ref _heap, _heap.Length * 2);
+
+        DijkstraHeapNode item = new DijkstraHeapNode(node, distance);
+        int index = _heapCount++;
+
+        while (index > 0)
+        {
+            int parent = (index - 1) / 2;
+
+            if (!HeapNodeLess(item, _heap[parent]))
+                break;
+
+            _heap[index] = _heap[parent];
+            index = parent;
+        }
+
+        _heap[index] = item;
+    }
+
+
+    private DijkstraHeapNode HeapPop()
+    {
+        DijkstraHeapNode result = _heap[0];
+        DijkstraHeapNode last = _heap[--_heapCount];
+
+        if (_heapCount == 0)
+            return result;
+
+        int index = 0;
+
+        while (true)
+        {
+            int left = index * 2 + 1;
+            int right = left + 1;
+
+            if (left >= _heapCount)
+                break;
+
+            int smallest = left;
+
+            if (right < _heapCount &&
+                HeapNodeLess(_heap[right], _heap[left]))
+                smallest = right;
+
+            if (!HeapNodeLess(_heap[smallest], last))
+                break;
+
+            _heap[index] = _heap[smallest];
+            index = smallest;
+        }
+
+        _heap[index] = last;
+        return result;
+    }
+
+
+    private static bool HeapNodeLess(
+        DijkstraHeapNode a,
+        DijkstraHeapNode b)
+    {
+        if (a.Distance != b.Distance)
+            return a.Distance < b.Distance;
+
+        return a.Node < b.Node;
+    }
+
+
+    // ==========================================
+    // WERSJONOWANIE TABLIC
+    // ==========================================
+
+    private int NextDistanceVersion()
+    {
+        if (_distanceVersion == int.MaxValue)
+        {
+            Array.Clear(_distanceStamp, 0, _distanceStamp.Length);
+            _distanceVersion = 1;
+        }
+        else
+            _distanceVersion++;
+
+        return _distanceVersion;
+    }
+
+
+    private int NextActiveVersion()
+    {
+        if (_activeVersion == int.MaxValue)
+        {
+            Array.Clear(_activeStamp, 0, _activeStamp.Length);
+            _activeVersion = 1;
+        }
+        else
+            _activeVersion++;
+
+        return _activeVersion;
+    }
+
+
+    // ==========================================
+    // RESET CACHE PO ZMIANIE SIATKI
+    // ==========================================
+
+    private void InvalidateTriangleGraphCache()
+    {
+        _graph = null;
+        _graphPoints = null;
+
+        _cachedTriangles = null;
+        _cachedPoints = null;
+    }
+
+  
 }
-
-
