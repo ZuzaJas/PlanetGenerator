@@ -2,9 +2,11 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Numerics;
 using UnityEngine;
+using System.Linq;
 using Color = UnityEngine.Color;
 using Vector3 = UnityEngine.Vector3;
 using Vector2 = UnityEngine.Vector2;
+using UnityEngine.InputSystem.Composites;
 public class FibbonaciSphere : MonoBehaviour
 {
     [Range(10, 10000)]
@@ -18,17 +20,21 @@ public class FibbonaciSphere : MonoBehaviour
     [Header("Noise Settings")]
 
     [Min(4)]
-    [SerializeField] private int vectorCount = 10;
+    [SerializeField] protected int vectorCount = 10;
 
     [SerializeField] private int seed = 42;
 
-    [Min(1)]
-    [SerializeField] private float TerrainHeight =  1;
 
+    [Header("List of Biomes")]
+    [SerializeField] protected List<Biome> biomesList = new List<Biome>();
+
+    [SerializeField]
+    Biome DefaultBiome = null;
 
     // [FIX] Cache mesha i materiału – budowane raz, nie co klatkę.
     private Mesh cachedMesh;
     private Material cachedMaterial;
+
     private bool meshDirty = true;
 
     [ContextMenu("Generate Points")]
@@ -40,21 +46,34 @@ public class FibbonaciSphere : MonoBehaviour
 
     private List<Vector3> points = new List<Vector3>();
 
-    //private List<(int A, int B, int trianglesCount)> activeEdges
-    //= new List<(int A, int B, int trianglesCount)>(); //Minindex with Maxindex
-
     private List<(Vector3 A, Vector3 B, Vector3 C)> triangles = new List<(Vector3 A, Vector3 B, Vector3 C)>();
     private List<(int A, int B, int C)> trianglesINT = new List<(int A, int B, int C)>();
 
-    private List<int> TempActiveVertecies = new List<int>();
+    // biome list values
+    List<float> TemperatureValue = new List<float>();
+    private int TemperatureVectorCount =>
+    Mathf.Max(1, Mathf.RoundToInt(vectorCount / 100f)); // musiałam tak zapisać, inaczej nie zadziałało
+    List<float>  MoistureValue = new List<float>();
+    private int MoistureVectorCount =>
+    Mathf.Max(1, Mathf.RoundToInt(vectorCount / 20f));
+
+    protected List<Color> BiomeOnPoint = new List<Color>();
+
+    
+
 
     private void GeneratePoints()
     {
         points.Clear();
-        //activeEdges.Clear();
-        TempActiveVertecies.Clear();
         triangles.Clear();
         trianglesINT.Clear();
+
+        vektora.Clear();
+
+        TemperatureValue.Clear();
+        MoistureValue.Clear();
+
+        BiomeOnPoint.Clear();
 
         // Złota proporcja
         float goldenRatio = (1f + Mathf.Sqrt(5f)) / 2f;
@@ -82,7 +101,7 @@ public class FibbonaciSphere : MonoBehaviour
         }
         // połączenia czyli sąsiedzi między punktami
         GenerateEdges();
-        //szum
+        //szum dla wysokości
         noiseFunc.GenerateNoise(
         vectorCount,
         seed,
@@ -90,14 +109,40 @@ public class FibbonaciSphere : MonoBehaviour
         vektora,
         triangles
         );
+        // szum temperatury
+        noiseFunc.GenerateNoise(
+        TemperatureVectorCount,
+        seed,
+        points,
+        TemperatureValue,
+        triangles
+        );
+        // szum wilgoci
+        noiseFunc.GenerateNoise(
+        MoistureVectorCount,
+        seed,
+        points,
+        MoistureValue,
+        triangles
+        );
         SafeTrangleIDX();
         
         for (int i = 0; i < points.Count; i++)
         {
             Vector3 direction = points[i].normalized;
-            //vektora.Add(1f*TerrainHeight); // do usunięcia do
+            Biome current = FindRightBiome(i);
 
-            float height = TerrainHeight * (1f - vektora[i]);
+
+
+            float height = current.TerrainHeight * (1f - vektora[i]);
+            BiomeOnPoint.Add(current.terrainColor);
+            Debug.Log(
+    $"Asset: {current.name} | " +
+    $"BiomeName: '{current.BiomeName}' | " +
+    $"Is Default: {current == DefaultBiome} | " +
+    $"Height: {current.TerrainHeight} | " +
+    $"Color: {current.terrainColor}"
+);
 
             points[i] += direction * height;
         }
@@ -143,13 +188,9 @@ public class FibbonaciSphere : MonoBehaviour
             vertices.Add(B);
             vertices.Add(C);
 
-            float ValueColorA = vektora[idxA];
-            float ValueColorB = vektora[idxB];
-            float ValueColorC = vektora[idxC];
-
-            triangleColors.Add(new Color(ValueColorA, ValueColorA, ValueColorA));
-            triangleColors.Add(new Color(ValueColorB, ValueColorB, ValueColorB));
-            triangleColors.Add(new Color(ValueColorC, ValueColorC, ValueColorC));
+            triangleColors.Add(BiomeOnPoint[idxA]);
+            triangleColors.Add(BiomeOnPoint[idxB]);
+            triangleColors.Add(BiomeOnPoint[idxC]);
 
             int baseIndex = i * 3;
             meshTriangles.Add(baseIndex);
@@ -255,6 +296,42 @@ public class FibbonaciSphere : MonoBehaviour
         }
     }
 
+    private Biome FindRightBiome(int idx) {
+        Biome lookout = null;
+        List<Biome> BiomeNomenees = new List<Biome>();
+        if (biomesList == null) {
+            throw new System.Exception("Lista biomów pusta");
+        }
+
+        float moist = MoistureValue[idx];
+        float temperature = TemperatureValue[idx];
+
+
+        foreach (Biome element in biomesList) {
+            if (element.MinMoist < moist && element.MaxMoist > moist) {
+                if (element.MinTemperature < temperature && element.MaxTemperature > temperature) {
+                    BiomeNomenees.Add(element);
+                }
+            }
+            
+        }
+        if (BiomeNomenees.Count == 0) {
+            
+            return DefaultBiome;
+        }
+        if (BiomeNomenees.Count == 1) {
+         lookout = BiomeNomenees[0];
+        }
+        else { // jeżeli będzie ileś nadających się biomó
+            string errorMessage = "Pokrywające się biomy: " +
+    string.Join(", ", BiomeNomenees.Select(b => b.BiomeName));
+
+            throw new System.Exception(errorMessage);
+            
+    }
+        
+        return lookout;
+    }
     private void GenerateEdges(){
         // CONVEX HULL 3D
         triangles.Clear();
