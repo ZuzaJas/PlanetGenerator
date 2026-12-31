@@ -27,5 +27,11 @@ public class Biome : MonoBehaviour
 
     [Header("Default Biome Color")]
     [SerializeField] public Color terrainColor = Color.green;
+    [Header("Light Biome Color")]
+    [SerializeField] public bool isLight = true;
+    [SerializeField] public Color LightterrainColor = Color.green;
+    [Header("Shadow Biome Color")]
+    [SerializeField] public bool isShadow = true;
+    [SerializeField] public Color ShadowterrainColor = Color.green;
 
 }

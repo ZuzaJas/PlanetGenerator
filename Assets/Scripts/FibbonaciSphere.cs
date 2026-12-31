@@ -1,19 +1,20 @@
 using System.Collections.Generic;
-using System.Drawing;
-using System.Numerics;
 using UnityEngine;
 using System.Linq;
 using Color = UnityEngine.Color;
 using Vector3 = UnityEngine.Vector3;
 using Vector2 = UnityEngine.Vector2;
-using UnityEngine.InputSystem.Composites;
+using System;
+
 public class FibbonaciSphere : MonoBehaviour
 {
     [Range(10, 10000)]
     public int numPoints = 100;
 
-    [Range(1f, 20f)]
+    [Range(1f, 200f)]
     public float radius = 1f;
+
+    [SerializeField] protected float TerrainInfluance;
     [Header("UI")]
     [SerializeField] private NoiseGenerator noiseFunc;
 
@@ -134,15 +135,22 @@ public class FibbonaciSphere : MonoBehaviour
 
 
 
-            float height = current.TerrainHeight * (1f - vektora[i]);
-            BiomeOnPoint.Add(current.terrainColor);
-            Debug.Log(
-    $"Asset: {current.name} | " +
-    $"BiomeName: '{current.BiomeName}' | " +
-    $"Is Default: {current == DefaultBiome} | " +
-    $"Height: {current.TerrainHeight} | " +
-    $"Color: {current.terrainColor}"
-);
+            float height = current.TerrainHeight * (1f - vektora[i]) * radius/TerrainInfluance;
+            Color curColor = current.terrainColor;
+            
+            if (current.isLight && vektora[i]>=0.75f){curColor = current.LightterrainColor;}
+            if (current.isShadow && vektora[i]<=0.25f){curColor = current.ShadowterrainColor;}
+            BiomeOnPoint.Add(curColor);
+            
+            if (current==DefaultBiome){
+                Debug.Log(
+                $"Asset: {current.name} | " +
+                $"BiomeName: '{current.BiomeName}' | " +
+                $"Height: {current.TerrainHeight} | " +
+                $"Temperature: {TemperatureValue[i]:F2} |" +
+                $"Moist: {MoistureValue[i]:F2}"
+                );
+            }
 
             points[i] += direction * height;
         }
@@ -323,10 +331,17 @@ public class FibbonaciSphere : MonoBehaviour
          lookout = BiomeNomenees[0];
         }
         else { // jeżeli będzie ileś nadających się biomó
-            string errorMessage = "Pokrywające się biomy: " +
-    string.Join(", ", BiomeNomenees.Select(b => b.BiomeName));
+            string biomeNames = string.Join(", ",
+            BiomeNomenees.Select(b => b.BiomeName)
+            );
+
+            string errorMessage =
+                $"Pokrywające się biomy: {biomeNames}, " +
+                $"Temperatura={temperature:F2}, " +
+                $"Wilgotność={moist:F2}";
 
             throw new System.Exception(errorMessage);
+                
             
     }
         
